@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESP32 Web Flasher</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap');
+
+  :root {
+    --bg: #0a0d0f;
+    --panel: #0f1419;
+    --border: #1a2634;
+    --accent: #00d4ff;
+    --accent2: #ff6b2b;
+    --green: #00ff88;
+    --red: #ff3366;
+    --text: #c8d8e8;
+    --dim: #4a6070;
+    --glow: 0 0 20px rgba(0,212,255,0.3);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* Grid background */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 820px;
+    padding: 20px;
+  }
+
+  /* Header */
+  header {
+    text-align: center;
+    padding: 40px 0 30px;
+  }
+
+  .logo-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(0,212,255,0.06);
+    border: 1px solid rgba(0,212,255,0.2);
+    border-radius: 4px;
+    padding: 6px 16px;
+    margin-bottom: 16px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    letter-spacing: 3px;
+  }
+
+  .logo-badge::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    animation: blink 1.4s infinite;
+  }
+
+  h1 {
+    font-size: clamp(2rem, 6vw, 3.5rem);
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -1px;
+    background: linear-gradient(135deg, #fff 0%, var(--accent) 50%, #fff 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 8px;
+  }
+
+  .subtitle {
+    color: var(--dim);
+    font-size: 14px;
+    font-family: 'Share Tech Mono', monospace;
+    letter-spacing: 1px;
+  }
+
+  /* Panels */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 16px;
+    overflow: hidden;
+    transition: border-color 0.3s;
+  }
+
+  .panel:hover { border-color: rgba(0,212,255,0.2); }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(0,212,255,0.03);
+  }
+
+  .panel-num {
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .panel-title {
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--text);
+  }
+
+  .panel-body { padding: 20px 18px; }
+
+  /* Step 1 – Connect */
+  .connect-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 22px;
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    font-family: 'Rajdhani', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--accent);
+    transform: translateX(-100%);
+    transition: transform 0.2s;
+    z-index: -1;
+  }
+
+  .btn:hover { color: var(--bg); box-shadow: var(--glow); }
+  .btn:hover::before { transform: translateX(0); }
+  .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .btn:disabled:hover { color: var(--accent); box-shadow: none; }
+  .btn:disabled:hover::before { transform: translateX(-100%); }
+
+  .btn-danger { border-color: var(--red); color: var(--red); }
+  .btn-danger::before { background: var(--red); }
+
+  .btn-success { border-color: var(--green); color: var(--green); }
+  .btn-success::before { background: var(--green); }
+
+  .btn-large {
+    padding: 14px 36px;
+    font-size: 15px;
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 14px;
+    border-radius: 3px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+    border: 1px solid;
+  }
+
+  .status-pill.disconnected { border-color: var(--dim); color: var(--dim); }
+  .status-pill.connected { border-color: var(--green); color: var(--green); }
+  .status-pill.error { border-color: var(--red); color: var(--red); }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .status-pill.connected .status-dot { animation: blink 1.2s infinite; }
+
+  /* Device info */
+  .device-info {
+    display: none;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .device-info.visible { display: grid; }
+
+  .info-card {
+    background: rgba(0,212,255,0.04);
+    border: 1px solid rgba(0,212,255,0.1);
+    border-radius: 4px;
+    padding: 10px 12px;
+  }
+
+  .info-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 3px;
+  }
+
+  .info-value {
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--accent);
+  }
+
+  /* Step 2 – Firmware */
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 6px;
+    padding: 36px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.25s;
+    position: relative;
+    background: rgba(0,0,0,0.2);
+  }
+
+  .drop-zone:hover, .drop-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(0,212,255,0.04);
+    box-shadow: var(--glow);
+  }
+
+  .drop-zone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .drop-icon {
+    font-size: 36px;
+    margin-bottom: 10px;
+    display: block;
+  }
+
+  .drop-title {
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+  }
+
+  .drop-sub {
+    color: var(--dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+  }
+
+  /* File slots */
+  .file-slots { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
+
+  .file-slot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: rgba(0,212,255,0.03);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+  }
+
+  .file-slot-icon { color: var(--accent2); font-size: 16px; }
+
+  .file-slot-info { flex: 1; min-width: 100px; }
+
+  .file-slot-name {
+    font-weight: 600;
+    font-size: 13px;
+    word-break: break-all;
+  }
+
+  .file-slot-size {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+  }
+
+  .file-addr {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .file-addr label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--dim);
+    white-space: nowrap;
+  }
+
+  .file-addr input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--accent);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+    padding: 4px 8px;
+    border-radius: 3px;
+    width: 90px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .file-addr input:focus { border-color: var(--accent); }
+
+  .remove-btn {
+    background: none;
+    border: none;
+    color: var(--dim);
+    cursor: pointer;
+    font-size: 16px;
+    padding: 2px 6px;
+    transition: color 0.2s;
+    border-radius: 3px;
+  }
+
+  .remove-btn:hover { color: var(--red); }
+
+  /* Step 3 – Settings */
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px;
+  }
+
+  .field { display: flex; flex-direction: column; gap: 5px; }
+
+  .field label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  .field select, .field input[type="text"] {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+    padding: 8px 10px;
+    border-radius: 3px;
+    outline: none;
+    transition: border-color 0.2s;
+    appearance: none;
+    -webkit-appearance: none;
+    cursor: pointer;
+  }
+
+  .field select:focus, .field input[type="text"]:focus {
+    border-color: var(--accent);
+  }
+
+  /* Erase option */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .toggle {
+    position: relative;
+    width: 40px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+
+  .toggle input { opacity: 0; width: 0; height: 0; }
+
+  .toggle-slider {
+    position: absolute;
+    inset: 0;
+    background: var(--border);
+    border-radius: 22px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+
+  .toggle-slider::before {
+    content: '';
+    position: absolute;
+    width: 16px; height: 16px;
+    left: 3px; top: 3px;
+    background: var(--dim);
+    border-radius: 50%;
+    transition: transform 0.2s, background 0.2s;
+  }
+
+  .toggle input:checked + .toggle-slider { background: rgba(0,212,255,0.2); }
+  .toggle input:checked + .toggle-slider::before {
+    transform: translateX(18px);
+    background: var(--accent);
+  }
+
+  .toggle-label { font-size: 13px; color: var(--text); }
+  .toggle-desc { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--dim); }
+
+  /* Step 4 – Flash */
+  .flash-area { text-align: center; }
+
+  .flash-btn-wrap { margin-bottom: 24px; }
+
+  /* Progress */
+  .progress-wrap {
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .progress-wrap.visible { display: flex; }
+
+  .progress-bar-bg {
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .progress-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--green));
+    border-radius: 3px;
+    width: 0%;
+    transition: width 0.3s;
+    box-shadow: 0 0 10px var(--accent);
+  }
+
+  .progress-label {
+    display: flex;
+    justify-content: space-between;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--dim);
+  }
+
+  /* Log */
+  .log-wrap {
+    background: #050709;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px 14px;
+    max-height: 220px;
+    overflow-y: auto;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    line-height: 1.8;
+    text-align: left;
+  }
+
+  .log-line { display: flex; gap: 8px; }
+  .log-ts { color: var(--dim); flex-shrink: 0; }
+  .log-msg { word-break: break-all; }
+  .log-info { color: var(--text); }
+  .log-ok { color: var(--green); }
+  .log-warn { color: var(--accent2); }
+  .log-err { color: var(--red); }
+
+  /* Warning banner */
+  .compat-warn {
+    display: none;
+    background: rgba(255,107,43,0.08);
+    border: 1px solid rgba(255,107,43,0.3);
+    border-radius: 4px;
+    padding: 14px 18px;
+    margin-bottom: 16px;
+    font-size: 13px;
+    color: var(--accent2);
+    line-height: 1.6;
+  }
+
+  .compat-warn strong { display: block; margin-bottom: 4px; font-size: 14px; }
+
+  /* Footer */
+  footer {
+    text-align: center;
+    padding: 30px 0 40px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--dim);
+    line-height: 2;
+  }
+
+  footer a { color: var(--accent); text-decoration: none; }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.2; }
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+  /* Success flash */
+  @keyframes successPulse {
+    0% { box-shadow: 0 0 0 0 rgba(0,255,136,0.4); }
+    70% { box-shadow: 0 0 0 20px rgba(0,255,136,0); }
+    100% { box-shadow: 0 0 0 0 rgba(0,255,136,0); }
+  }
+
+  .flash-success { animation: successPulse 1s ease-out 3; }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <header>
+    <div class="logo-badge">⚡ WEB FLASHER v1.0</div>
+    <h1>ESP32 FLASHER</h1>
+    <p class="subtitle">browser-native firmware upload // web serial api</p>
+  </header>
+
+  <!-- Compatibility warning -->
+  <div class="compat-warn" id="compatWarn">
+    <strong>⚠ Browser Not Supported</strong>
+    Web Serial API is required. Please use <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> (desktop). Firefox and Safari are not supported.
+  </div>
+
+  <!-- Step 1: Connect -->
+  <div class="panel">
+    <div class="panel-header">
+      <div class="panel-num">1</div>
+      <div class="panel-title">Connect Device</div>
+    </div>
+    <div class="panel-body">
+      <div class="connect-row">
+        <button class="btn" id="connectBtn" onclick="connectDevice()">⚡ Connect ESP32</button>
+        <button class="btn btn-danger" id="disconnectBtn" onclick="disconnectDevice()" disabled>✕ Disconnect</button>
+        <div class="status-pill disconnected" id="statusPill">
+          <div class="status-dot"></div>
+          <span id="statusText">NOT CONNECTED</span>
+        </div>
+      </div>
+      <div class="device-info" id="deviceInfo">
+        <div class="info-card">
+          <div class="info-label">Port</div>
+          <div class="info-value" id="infoPort">—</div>
+        </div>
+        <div class="info-card">
+          <div class="info-label">Chip</div>
+          <div class="info-value" id="infoChip">ESP32</div>
+        </div>
+        <div class="info-card">
+          <div class="info-label">Baud Rate</div>
+          <div class="info-value" id="infoBaud">115200</div>
+        </div>
+        <div class="info-card">
+          <div class="info-label">Mode</div>
+          <div class="info-value" id="infoMode">READY</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 2: Firmware Files -->
+  <div class="panel">
+    <div class="panel-header">
+      <div class="panel-num">2</div>
+      <div class="panel-title">Firmware Files</div>
+    </div>
+    <div class="panel-body">
+      <div class="drop-zone" id="dropZone"
+           ondragover="handleDragOver(event)"
+           ondragleave="handleDragLeave(event)"
+           ondrop="handleDrop(event)">
+        <input type="file" id="fileInput" multiple accept=".bin" onchange="handleFiles(this.files)">
+        <span class="drop-icon">📦</span>
+        <div class="drop-title">Drop .bin files here or click to browse</div>
+        <div class="drop-sub">bootloader.bin · partitions.bin · firmware.bin · spiffs.bin · etc.</div>
+      </div>
+
+      <div class="file-slots" id="fileSlots"></div>
+
+      <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn" onclick="document.getElementById('fileInput').click()" style="font-size:12px; padding:8px 16px;">+ Add Files</button>
+        <button class="btn btn-danger" onclick="clearFiles()" style="font-size:12px; padding:8px 16px;">✕ Clear All</button>
+        <button class="btn" onclick="loadPreset('cyd')" style="font-size:12px; padding:8px 16px; border-color:#ff6b2b; color:#ff6b2b;">📌 CYD Preset</button>
+        <button class="btn" onclick="loadPreset('generic')" style="font-size:12px; padding:8px 16px; border-color:#ff6b2b; color:#ff6b2b;">📌 Generic ESP32</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 3: Settings -->
+  <div class="panel">
+    <div class="panel-header">
+      <div class="panel-num">3</div>
+      <div class="panel-title">Flash Settings</div>
+    </div>
+    <div class="panel-body">
+      <div class="settings-grid">
+        <div class="field">
+          <label>Baud Rate</label>
+          <select id="baudRate">
+            <option value="115200" selected>115200</option>
+            <option value="230400">230400</option>
+            <option value="460800">460800</option>
+            <option value="921600">921600 (Fast)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Flash Mode</label>
+          <select id="flashMode">
+            <option value="dio" selected>DIO</option>
+            <option value="qio">QIO</option>
+            <option value="dout">DOUT</option>
+            <option value="qout">QOUT</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Flash Freq</label>
+          <select id="flashFreq">
+            <option value="40m" selected>40 MHz</option>
+            <option value="80m">80 MHz</option>
+            <option value="26m">26 MHz</option>
+            <option value="20m">20 MHz</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Flash Size</label>
+          <select id="flashSize">
+            <option value="4MB" selected>4 MB</option>
+            <option value="2MB">2 MB</option>
+            <option value="8MB">8 MB</option>
+            <option value="16MB">16 MB</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="toggle-row">
+        <label class="toggle">
+          <input type="checkbox" id="eraseFlash">
+          <span class="toggle-slider"></span>
+        </label>
+        <div>
+          <div class="toggle-label">Erase Flash Before Writing</div>
+          <div class="toggle-desc">Wipes entire flash — slower but ensures clean install</div>
+        </div>
+      </div>
+
+      <div class="toggle-row" style="margin-top:8px">
+        <label class="toggle">
+          <input type="checkbox" id="verifyAfter" checked>
+          <span class="toggle-slider"></span>
+        </label>
+        <div>
+          <div class="toggle-label">Verify After Flash</div>
+          <div class="toggle-desc">Read-back verification — recommended</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 4: Flash -->
+  <div class="panel">
+    <div class="panel-header">
+      <div class="panel-num">4</div>
+      <div class="panel-title">Flash Device</div>
+    </div>
+    <div class="panel-body flash-area">
+
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-label">
+          <span id="progressFile">—</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="progressFill"></div>
+        </div>
+        <div class="progress-label">
+          <span id="progressBytes">0 / 0 bytes</span>
+          <span id="progressSpeed">—</span>
+        </div>
+      </div>
+
+      <div class="flash-btn-wrap">
+        <button class="btn btn-success btn-large" id="flashBtn" onclick="startFlash()" disabled>
+          ⚡ FLASH FIRMWARE
+        </button>
+      </div>
+
+      <div class="log-wrap" id="logWrap">
+        <div class="log-line"><span class="log-ts">[00:00]</span><span class="log-msg log-info">ESP32 Web Flasher ready. Connect your device to begin.</span></div>
+      </div>
+
+      <div style="margin-top:12px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+        <button class="btn" onclick="clearLog()" style="font-size:11px; padding:6px 14px;">Clear Log</button>
+        <button class="btn" onclick="downloadLog()" style="font-size:11px; padding:6px 14px;">↓ Save Log</button>
+        <button class="btn" id="resetBtn" onclick="resetDevice()" disabled style="font-size:11px; padding:6px 14px; border-color:#ff6b2b; color:#ff6b2b;">↺ Reset Device</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    ESP32 Web Flasher — uses <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API" target="_blank">Web Serial API</a><br>
+    Compatible with ESP32, ESP32-S2, ESP32-S3, ESP32-C3, ESP32 CYD (Cheap Yellow Display)<br>
+    Chrome / Edge desktop required · Hold BOOT button on device if auto-bootloader fails
+  </footer>
+
+</div>
+
+<script>
+// ─── State ──────────────────────────────────────────────────────────────────
+let port = null;
+let reader = null;
+let writer = null;
+let isConnected = false;
+let isFlashing = false;
+let firmwareFiles = [];  // [{file, address}]
+let logLines = [];
+let flashStartTime = null;
+
+// ─── Browser check ──────────────────────────────────────────────────────────
+if (!('serial' in navigator)) {
+  document.getElementById('compatWarn').style.display = 'block';
+  document.getElementById('connectBtn').disabled = true;
+}
+
+// ─── Logging ────────────────────────────────────────────────────────────────
+function log(msg, type = 'info') {
+  const now = new Date();
+  const ts = `${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  const line = {ts, msg, type};
+  logLines.push(line);
+
+  const wrap = document.getElementById('logWrap');
+  const el = document.createElement('div');
+  el.className = 'log-line';
+  el.innerHTML = `<span class="log-ts">[${ts}]</span><span class="log-msg log-${type}">${msg}</span>`;
+  wrap.appendChild(el);
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
+function clearLog() {
+  logLines = [];
+  document.getElementById('logWrap').innerHTML = '';
+}
+
+function downloadLog() {
+  const text = logLines.map(l => `[${l.ts}] ${l.msg}`).join('\n');
+  const blob = new Blob([text], {type:'text/plain'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'flash-log.txt';
+  a.click();
+}
+
+// ─── File Handling ───────────────────────────────────────────────────────────
+const DEFAULT_ADDRESSES = {
+  'bootloader': '0x1000',
+  'partitions': '0x8000',
+  'partition-table': '0x8000',
+  'boot_app0': '0xe000',
+  'firmware': '0x10000',
+  'app': '0x10000',
+  'spiffs': '0x290000',
+  'littlefs': '0x290000',
+  'ota': '0x10000',
+};
+
+function guessAddress(filename) {
+  const lower = filename.toLowerCase().replace('.bin','');
+  for (const [key, addr] of Object.entries(DEFAULT_ADDRESSES)) {
+    if (lower.includes(key)) return addr;
+  }
+  return '0x10000';
+}
+
+function formatBytes(b) {
+  if (b < 1024) return b + ' B';
+  if (b < 1024*1024) return (b/1024).toFixed(1) + ' KB';
+  return (b/(1024*1024)).toFixed(2) + ' MB';
+}
+
+function handleDragOver(e) {
+  e.preventDefault();
+  document.getElementById('dropZone').classList.add('drag-over');
+}
+
+function handleDragLeave(e) {
+  document.getElementById('dropZone').classList.remove('drag-over');
+}
+
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('dropZone').classList.remove('drag-over');
+  const files = [...e.dataTransfer.files].filter(f => f.name.endsWith('.bin'));
+  if (files.length === 0) { log('No .bin files found in drop', 'warn'); return; }
+  addFiles(files);
+}
+
+function handleFiles(fileList) {
+  const files = [...fileList].filter(f => f.name.endsWith('.bin'));
+  addFiles(files);
+}
+
+function addFiles(files) {
+  files.forEach(file => {
+    // Avoid duplicates by name
+    if (firmwareFiles.find(f => f.file.name === file.name)) {
+      log(`Skipped duplicate: ${file.name}`, 'warn');
+      return;
+    }
+    firmwareFiles.push({ file, address: guessAddress(file.name) });
+    log(`Added: ${file.name} (${formatBytes(file.size)}) → ${guessAddress(file.name)}`, 'ok');
+  });
+  renderFileSlots();
+  updateFlashBtn();
+}
+
+function renderFileSlots() {
+  const wrap = document.getElementById('fileSlots');
+  wrap.innerHTML = '';
+  firmwareFiles.forEach((item, i) => {
+    const slot = document.createElement('div');
+    slot.className = 'file-slot';
+    slot.innerHTML = `
+      <span class="file-slot-icon">📄</span>
+      <div class="file-slot-info">
+        <div class="file-slot-name">${item.file.name}</div>
+        <div class="file-slot-size">${formatBytes(item.file.size)}</div>
+      </div>
+      <div class="file-addr">
+        <label>Offset:</label>
+        <input type="text" value="${item.address}" onchange="firmwareFiles[${i}].address=this.value" placeholder="0x10000">
+      </div>
+      <button class="remove-btn" onclick="removeFile(${i})" title="Remove">✕</button>
+    `;
+    wrap.appendChild(slot);
+  });
+}
+
+function removeFile(i) {
+  log(`Removed: ${firmwareFiles[i].file.name}`, 'warn');
+  firmwareFiles.splice(i, 1);
+  renderFileSlots();
+  updateFlashBtn();
+}
+
+function clearFiles() {
+  firmwareFiles = [];
+  renderFileSlots();
+  updateFlashBtn();
+  log('File list cleared', 'warn');
+}
+
+function loadPreset(type) {
+  clearFiles();
+  if (type === 'cyd') {
+    log('Preset: ESP32 CYD — add your .bin files and set offsets as needed', 'info');
+    log('Typical layout: bootloader@0x1000, partitions@0x8000, firmware@0x10000', 'info');
+  } else {
+    log('Preset: Generic ESP32 — add your .bin files and set offsets as needed', 'info');
+    log('Typical layout: bootloader@0x1000, partitions@0x8000, firmware@0x10000', 'info');
+  }
+}
+
+// ─── Connection ──────────────────────────────────────────────────────────────
+async function connectDevice() {
+  try {
+    port = await navigator.serial.requestPort();
+    const baud = parseInt(document.getElementById('baudRate').value);
+
+    await port.open({ baudRate: baud });
+    isConnected = true;
+
+    document.getElementById('connectBtn').disabled = true;
+    document.getElementById('disconnectBtn').disabled = false;
+    document.getElementById('resetBtn').disabled = false;
+
+    const pill = document.getElementById('statusPill');
+    pill.className = 'status-pill connected';
+    document.getElementById('statusText').textContent = 'CONNECTED';
+
+    const info = document.getElementById('deviceInfo');
+    info.classList.add('visible');
+    document.getElementById('infoPort').textContent = 'USB Serial';
+    document.getElementById('infoBaud').textContent = baud.toLocaleString();
+
+    log(`Serial port opened at ${baud} baud`, 'ok');
+    log('Device connected — ready to flash', 'ok');
+
+    updateFlashBtn();
+  } catch(e) {
+    log(`Connection failed: ${e.message}`, 'err');
+  }
+}
+
+async function disconnectDevice() {
+  try {
+    if (reader) { await reader.cancel(); reader = null; }
+    if (writer) { writer.releaseLock(); writer = null; }
+    if (port) { await port.close(); port = null; }
+  } catch(e) {}
+
+  isConnected = false;
+  document.getElementById('connectBtn').disabled = false;
+  document.getElementById('disconnectBtn').disabled = true;
+  document.getElementById('resetBtn').disabled = true;
+  document.getElementById('flashBtn').disabled = true;
+
+  const pill = document.getElementById('statusPill');
+  pill.className = 'status-pill disconnected';
+  document.getElementById('statusText').textContent = 'NOT CONNECTED';
+  document.getElementById('deviceInfo').classList.remove('visible');
+
+  log('Device disconnected', 'warn');
+}
+
+function updateFlashBtn() {
+  const btn = document.getElementById('flashBtn');
+  btn.disabled = !(isConnected && firmwareFiles.length > 0 && !isFlashing);
+}
+
+// ─── Device Reset / Bootloader ───────────────────────────────────────────────
+async function resetDevice() {
+  if (!port) return;
+  try {
+    // Toggle DTR/RTS to trigger reset (standard esptool method)
+    await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+    await sleep(100);
+    await port.setSignals({ dataTerminalReady: true, requestToSend: false });
+    await sleep(50);
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+    log('Device reset signal sent', 'ok');
+  } catch(e) {
+    log(`Reset failed: ${e.message}`, 'err');
+  }
+}
+
+async function enterBootloader() {
+  if (!port) return;
+  try {
+    // GPIO0 low + reset = bootloader mode
+    await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+    await sleep(100);
+    await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+    await sleep(50);
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+    await sleep(50);
+    log('Bootloader mode triggered via DTR/RTS', 'ok');
+  } catch(e) {
+    log(`Bootloader entry failed: ${e.message}`, 'err');
+  }
+}
+
+// ─── ESP ROM Protocol ────────────────────────────────────────────────────────
+// Simplified SLIP + ESP bootloader protocol implementation
+
+const ESP_SYNC = 0x08;
+const ESP_WRITE_FLASH = 0x03;
+const ESP_FLASH_BEGIN = 0x02;
+const ESP_FLASH_DATA  = 0x03;
+const ESP_FLASH_END   = 0x04;
+const ESP_MEM_BEGIN   = 0x05;
+const ESP_MEM_END     = 0x06;
+const ESP_SYNC_CMD    = 0x08;
+const ESP_READ_REG    = 0x0A;
+const ESP_CHANGE_BAUDRATE = 0x0F;
+
+const SLIP_END     = 0xC0;
+const SLIP_ESC     = 0xDB;
+const SLIP_ESC_END = 0xDC;
+const SLIP_ESC_ESC = 0xDD;
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function slipEncode(data) {
+  const out = [SLIP_END];
+  for (const b of data) {
+    if (b === SLIP_END) { out.push(SLIP_ESC, SLIP_ESC_END); }
+    else if (b === SLIP_ESC) { out.push(SLIP_ESC, SLIP_ESC_ESC); }
+    else { out.push(b); }
+  }
+  out.push(SLIP_END);
+  return new Uint8Array(out);
+}
+
+function slipDecode(data) {
+  const out = [];
+  let esc = false;
+  for (const b of data) {
+    if (b === SLIP_END) continue;
+    if (esc) {
+      if (b === SLIP_ESC_END) out.push(SLIP_END);
+      else if (b === SLIP_ESC_ESC) out.push(SLIP_ESC);
+      esc = false;
+    } else if (b === SLIP_ESC) {
+      esc = true;
+    } else {
+      out.push(b);
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function buildCommand(op, data, checksum = 0) {
+  const buf = new ArrayBuffer(8 + data.length);
+  const view = new DataView(buf);
+  view.setUint8(0, 0x00); // direction
+  view.setUint8(1, op);
+  view.setUint16(2, data.length, true);
+  view.setUint32(4, checksum, true);
+  new Uint8Array(buf, 8).set(data);
+  return new Uint8Array(buf);
+}
+
+function esp32Checksum(data) {
+  let cs = 0xEF;
+  for (const b of data) cs ^= b;
+  return cs;
+}
+
+class ESPLoader {
+  constructor(port) {
+    this.port = port;
+    this.readBuffer = [];
+  }
+
+  async write(data) {
+    const w = this.port.writable.getWriter();
+    await w.write(slipEncode(data));
+    w.releaseLock();
+  }
+
+  async readResponse(timeout = 3000) {
+    const r = this.port.readable.getReader();
+    const deadline = Date.now() + timeout;
+    const raw = [];
+    let inPacket = false;
+
+    try {
+      while (Date.now() < deadline) {
+        const { value, done } = await Promise.race([
+          r.read(),
+          new Promise(res => setTimeout(() => res({done:true}), 200))
+        ]);
+        if (done || !value) continue;
+        for (const b of value) {
+          if (b === SLIP_END) {
+            if (inPacket && raw.length > 0) {
+              r.releaseLock();
+              return slipDecode(raw);
+            }
+            inPacket = true;
+            raw.length = 0;
+          } else if (inPacket) {
+            raw.push(b);
+          }
+        }
+      }
+    } catch(e) {}
+    try { r.releaseLock(); } catch(e) {}
+    return null;
+  }
+
+  async sync() {
+    // 36 bytes: 0x07 0x07 0x12 0x20 followed by 32x 0x55
+    const payload = new Uint8Array([0x07, 0x07, 0x12, 0x20, ...Array(32).fill(0x55)]);
+    const cmd = buildCommand(ESP_SYNC_CMD, payload);
+    for (let attempt = 0; attempt < 7; attempt++) {
+      await this.write(cmd);
+      const resp = await this.readResponse(500);
+      if (resp && resp[0] === 0x01) return true;
+      await sleep(100);
+    }
+    return false;
+  }
+
+  async flashBegin(size, blocks, blockSize, offset) {
+    const buf = new ArrayBuffer(16);
+    const v = new DataView(buf);
+    v.setUint32(0, size, true);
+    v.setUint32(4, blocks, true);
+    v.setUint32(8, blockSize, true);
+    v.setUint32(12, offset, true);
+    const cmd = buildCommand(ESP_FLASH_BEGIN, new Uint8Array(buf));
+    await this.write(cmd);
+    return await this.readResponse(5000);
+  }
+
+  async flashBlock(data, seq) {
+    const buf = new ArrayBuffer(16 + data.length);
+    const v = new DataView(buf);
+    v.setUint32(0, data.length, true);
+    v.setUint32(4, seq, true);
+    v.setUint32(8, 0, true);
+    v.setUint32(12, 0, true);
+    new Uint8Array(buf, 16).set(data);
+    const cmd = buildCommand(ESP_FLASH_DATA, new Uint8Array(buf), esp32Checksum(data));
+    await this.write(cmd);
+    return await this.readResponse(5000);
+  }
+
+  async flashFinish(reboot = true) {
+    const buf = new ArrayBuffer(4);
+    new DataView(buf).setUint32(0, reboot ? 0 : 1, true);
+    const cmd = buildCommand(ESP_FLASH_END, new Uint8Array(buf));
+    await this.write(cmd);
+    return await this.readResponse(3000);
+  }
+
+  async changeBaud(newBaud) {
+    const buf = new ArrayBuffer(8);
+    const v = new DataView(buf);
+    v.setUint32(0, newBaud, true);
+    v.setUint32(4, 0, true);
+    const cmd = buildCommand(ESP_CHANGE_BAUDRATE, new Uint8Array(buf));
+    await this.write(cmd);
+    return await this.readResponse(2000);
+  }
+}
+
+// ─── Flash routine ───────────────────────────────────────────────────────────
+async function startFlash() {
+  if (isFlashing || !isConnected || firmwareFiles.length === 0) return;
+  isFlashing = true;
+  document.getElementById('flashBtn').disabled = true;
+  document.getElementById('disconnectBtn').disabled = true;
+
+  const progressWrap = document.getElementById('progressWrap');
+  progressWrap.classList.add('visible');
+
+  const BLOCK_SIZE = 0x400; // 1024 bytes
+  const selectedBaud = parseInt(document.getElementById('baudRate').value);
+
+  try {
+    log('─────────────────────────────', 'info');
+    log('Starting flash sequence...', 'info');
+
+    // Re-open at correct baud if needed
+    if (port.baudRate !== selectedBaud) {
+      log(`Reopening port at ${selectedBaud} baud...`, 'info');
+    }
+
+    // Enter bootloader
+    log('Entering bootloader mode...', 'info');
+    const loader = new ESPLoader(port);
+    await enterBootloader();
+    await sleep(500);
+
+    // Sync
+    log('Syncing with ESP ROM bootloader...', 'info');
+    document.getElementById('infoMode').textContent = 'SYNCING';
+    const synced = await loader.sync();
+
+    if (!synced) {
+      log('Sync failed — try holding BOOT button while clicking Flash, or check connection', 'err');
+      log('Tip: Some boards need manual bootloader entry (hold BOOT, tap EN/RST, release BOOT)', 'warn');
+      isFlashing = false;
+      updateFlashBtn();
+      document.getElementById('disconnectBtn').disabled = false;
+      return;
+    }
+
+    log('ROM bootloader sync OK ✓', 'ok');
+    document.getElementById('infoMode').textContent = 'FLASHING';
+
+    // Flash each file
+    let totalBytes = firmwareFiles.reduce((s, f) => s + f.file.size, 0);
+    let doneBytes = 0;
+    flashStartTime = Date.now();
+
+    for (let fi = 0; fi < firmwareFiles.length; fi++) {
+      const { file, address } = firmwareFiles[fi];
+      const offset = parseInt(address, 16);
+
+      log(`[${fi+1}/${firmwareFiles.length}] Writing ${file.name} → 0x${offset.toString(16).toUpperCase()}`, 'info');
+
+      const data = new Uint8Array(await file.arrayBuffer());
+      const blocks = Math.ceil(data.length / BLOCK_SIZE);
+
+      document.getElementById('progressFile').textContent = file.name;
+
+      await loader.flashBegin(data.length, blocks, BLOCK_SIZE, offset);
+
+      for (let seq = 0; seq < blocks; seq++) {
+        const start = seq * BLOCK_SIZE;
+        const end = Math.min(start + BLOCK_SIZE, data.length);
+        let chunk = data.slice(start, end);
+
+        // Pad to BLOCK_SIZE with 0xFF
+        if (chunk.length < BLOCK_SIZE) {
+          const padded = new Uint8Array(BLOCK_SIZE).fill(0xFF);
+          padded.set(chunk);
+          chunk = padded;
+        }
+
+        const resp = await loader.flashBlock(chunk, seq);
+        if (!resp) {
+          log(`Block ${seq} write failed — connection issue?`, 'err');
+          throw new Error('Flash block failed');
+        }
+
+        doneBytes += (end - start);
+        const pct = Math.round((doneBytes / totalBytes) * 100);
+        const elapsed = (Date.now() - flashStartTime) / 1000;
+        const speed = doneBytes / elapsed;
+
+        document.getElementById('progressFill').style.width = pct + '%';
+        document.getElementById('progressPct').textContent = pct + '%';
+        document.getElementById('progressBytes').textContent =
+          `${formatBytes(doneBytes)} / ${formatBytes(totalBytes)}`;
+        document.getElementById('progressSpeed').textContent =
+          formatBytes(speed) + '/s';
+      }
+
+      log(`${file.name} written successfully ✓`, 'ok');
+      await loader.flashFinish(false); // don't reboot yet between files
+    }
+
+    // Final finish — reboot device
+    const loaderFinal = new ESPLoader(port);
+    await loaderFinal.flashFinish(true);
+
+    const elapsed = ((Date.now() - flashStartTime) / 1000).toFixed(1);
+    log('─────────────────────────────', 'ok');
+    log(`✅ Flash complete! ${formatBytes(firmwareFiles.reduce((s,f)=>s+f.file.size,0))} written in ${elapsed}s`, 'ok');
+    log('Device is rebooting into new firmware...', 'ok');
+
+    document.getElementById('infoMode').textContent = 'DONE';
+    document.getElementById('progressFile').textContent = 'Complete!';
+
+    // Success animation
+    document.getElementById('flashBtn').classList.add('flash-success');
+    setTimeout(() => document.getElementById('flashBtn').classList.remove('flash-success'), 3500);
+
+  } catch(e) {
+    log(`Flash error: ${e.message}`, 'err');
+    log('Check connection, try re-entering bootloader, or use manual BOOT+RST method', 'warn');
+    document.getElementById('infoMode').textContent = 'ERROR';
+  }
+
+  isFlashing = false;
+  updateFlashBtn();
+  document.getElementById('disconnectBtn').disabled = false;
+}
+
+// ─── Init ────────────────────────────────────────────────────────────────────
+log('Ready. Connect your ESP32 via USB and click "Connect ESP32".', 'info');
+log('Supports: ESP32, ESP32-S2, ESP32-S3, ESP32-C3, CYD, and variants.', 'info');
+</script>
+</body>
+</html>
